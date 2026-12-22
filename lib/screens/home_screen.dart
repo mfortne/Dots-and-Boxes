@@ -148,9 +148,31 @@ class _HomeScreenState extends State<HomeScreen> {
     _refreshSavedGame();
   }
 
+  Widget _sectionLabel(String text) => Text(
+        text,
+        style: Theme.of(context)
+            .textTheme
+            .labelLarge
+            ?.copyWith(fontWeight: FontWeight.bold),
+      );
+
   @override
   Widget build(BuildContext context) {
     final saved = _savedGame;
+    final p1Card = _PlayerSetupCard(
+      label: 'Player 1',
+      controller: _p1NameController,
+      selectedColor: _p1Color,
+      otherColor: _p2Color,
+      onColorSelected: (c) => setState(() => _p1Color = c),
+    );
+    final p2Card = _PlayerSetupCard(
+      label: _mode == GameMode.vsComputer ? 'AI (P2)' : 'Player 2',
+      controller: _p2NameController,
+      selectedColor: _p2Color,
+      otherColor: _p1Color,
+      onColorSelected: (c) => setState(() => _p2Color = c),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -167,167 +189,141 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              if (saved != null) ...[
-                Card(
-                  color: Theme.of(context).colorScheme.primaryContainer,
-                  child: ListTile(
-                    leading: const Icon(Icons.play_circle_outline),
-                    title: const Text(
-                      'Resume Saved Game',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      '${saved.player1.displayName} ${saved.engine.player1Score} – '
-                      '${saved.engine.player2Score} ${saved.player2.displayName} • '
-                      '${saved.preset.label}',
-                    ),
-                    trailing: FilledButton(
-                      onPressed: _resumeSavedGame,
-                      child: const Text('Resume'),
-                    ),
-                  ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 600;
+          return Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: isWide ? 720 : 480),
+              child: ListView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isWide ? 24 : 12,
+                  vertical: 8,
                 ),
-                const SizedBox(height: 16),
-              ],
-
-              // Mode selection
-              Text(
-                'Game Mode',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                children: [
+                  if (saved != null) ...[
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.play_circle_outline),
+                        title: const Text(
+                          'Resume Saved Game',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          '${saved.player1.displayName} ${saved.engine.player1Score}–'
+                          '${saved.engine.player2Score} ${saved.player2.displayName} • '
+                          '${saved.preset.label}',
+                        ),
+                        trailing: FilledButton(
+                          onPressed: _resumeSavedGame,
+                          child: const Text('Resume'),
+                        ),
+                      ),
                     ),
-              ),
-              const SizedBox(height: 8),
-              SegmentedButton<GameMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: GameMode.vsComputer,
-                    icon: Icon(Icons.smart_toy_outlined),
-                    label: Text('1 Player (vs AI)'),
+                  ],
+
+                  SegmentedButton<GameMode>(
+                    style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact),
+                    segments: const [
+                      ButtonSegment(
+                        value: GameMode.vsComputer,
+                        icon: Icon(Icons.smart_toy_outlined, size: 18),
+                        label: Text('1P vs AI'),
+                      ),
+                      ButtonSegment(
+                        value: GameMode.twoPlayer,
+                        icon: Icon(Icons.people_outline, size: 18),
+                        label: Text('2 Players'),
+                      ),
+                    ],
+                    selected: {_mode},
+                    onSelectionChanged: (set) => _onModeChanged(set.first),
                   ),
-                  ButtonSegment(
-                    value: GameMode.twoPlayer,
-                    icon: Icon(Icons.people_outline),
-                    label: Text('2 Players'),
+
+                  if (_mode == GameMode.vsComputer) ...[
+                    const SizedBox(height: 8),
+                    SegmentedButton<AiDifficulty>(
+                      style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact),
+                      segments: AiDifficulty.values
+                          .map((d) => ButtonSegment(value: d, label: Text(d.label)))
+                          .toList(),
+                      selected: {_difficulty},
+                      onSelectionChanged: (set) =>
+                          setState(() => _difficulty = set.first),
+                    ),
+                  ],
+
+                  const SizedBox(height: 8),
+                  _sectionLabel('First Move'),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: StartingPlayer.values
+                        .map((s) => ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(s.label),
+                              selected: _startingPlayer == s,
+                              onSelected: (_) => setState(() => _startingPlayer = s),
+                            ))
+                        .toList(),
+                  ),
+
+                  const SizedBox(height: 8),
+                  _sectionLabel('Board Size'),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: boardPresets
+                        .map((preset) => ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(preset.label),
+                              avatar: preset.isPortrait
+                                  ? const Icon(Icons.stay_current_portrait, size: 14)
+                                  : null,
+                              selected: preset.label == _selectedPreset.label,
+                              onSelected: (_) => setState(() => _selectedPreset = preset),
+                            ))
+                        .toList(),
+                  ),
+
+                  const SizedBox(height: 10),
+                  if (isWide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: p1Card),
+                        const SizedBox(width: 10),
+                        Expanded(child: p2Card),
+                      ],
+                    )
+                  else ...[
+                    p1Card,
+                    const SizedBox(height: 6),
+                    p2Card,
+                  ],
+
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: _startGame,
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        'Start Game',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
                   ),
                 ],
-                selected: {_mode},
-                onSelectionChanged: (set) => _onModeChanged(set.first),
               ),
-
-              if (_mode == GameMode.vsComputer) ...[
-                const SizedBox(height: 20),
-                Text(
-                  'Computer Difficulty',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<AiDifficulty>(
-                  segments: AiDifficulty.values
-                      .map((d) => ButtonSegment(value: d, label: Text(d.label)))
-                      .toList(),
-                  selected: {_difficulty},
-                  onSelectionChanged: (set) =>
-                      setState(() => _difficulty = set.first),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _difficulty.description,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-
-              const SizedBox(height: 20),
-              Text(
-                'Who Goes First',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: StartingPlayer.values.map((s) {
-                  return ChoiceChip(
-                    label: Text(s.label),
-                    selected: _startingPlayer == s,
-                    onSelected: (_) => setState(() => _startingPlayer = s),
-                  );
-                }).toList(),
-              ),
-
-              const SizedBox(height: 20),
-              Text(
-                'Board Size',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: boardPresets.map((preset) {
-                  final selected = preset.label == _selectedPreset.label;
-                  return ChoiceChip(
-                    label: Text(preset.label),
-                    avatar: preset.isPortrait
-                        ? const Icon(Icons.stay_current_portrait, size: 16)
-                        : null,
-                    selected: selected,
-                    onSelected: (_) => setState(() => _selectedPreset = preset),
-                  );
-                }).toList(),
-              ),
-
-              const SizedBox(height: 24),
-              Text(
-                'Players',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: 8),
-              _PlayerSetupCard(
-                label: 'Player 1',
-                controller: _p1NameController,
-                selectedColor: _p1Color,
-                otherColor: _p2Color,
-                onColorSelected: (c) => setState(() => _p1Color = c),
-              ),
-              const SizedBox(height: 12),
-              _PlayerSetupCard(
-                label: _mode == GameMode.vsComputer ? 'Computer (Player 2)' : 'Player 2',
-                controller: _p2NameController,
-                selectedColor: _p2Color,
-                otherColor: _p1Color,
-                onColorSelected: (c) => setState(() => _p2Color = c),
-              ),
-
-              const SizedBox(height: 28),
-              FilledButton.icon(
-                onPressed: _startGame,
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'Start Game',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -351,8 +347,9 @@ class _PlayerSetupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -360,36 +357,37 @@ class _PlayerSetupCard extends StatelessWidget {
               controller: controller,
               decoration: InputDecoration(
                 labelText: label,
-                prefixIcon: Icon(Icons.person_outline, color: selectedColor),
+                prefixIcon: Icon(Icons.person_outline, color: selectedColor, size: 20),
                 border: const OutlineInputBorder(),
                 isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: playerColorPalette.map((color) {
                 final isSelected = color.toARGB32() == selectedColor.toARGB32();
                 final isTaken = color.toARGB32() == otherColor.toARGB32();
                 return InkWell(
                   onTap: isTaken ? null : () => onColorSelected(color),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(14),
                   child: Container(
-                    width: 32,
-                    height: 32,
+                    width: 24,
+                    height: 24,
                     decoration: BoxDecoration(
                       color: isTaken ? color.withValues(alpha: 0.25) : color,
                       shape: BoxShape.circle,
                       border: isSelected
                           ? Border.all(
                               color: Theme.of(context).colorScheme.onSurface,
-                              width: 3,
+                              width: 2.5,
                             )
                           : null,
                     ),
                     child: isSelected
-                        ? const Icon(Icons.check, color: Colors.white, size: 18)
+                        ? const Icon(Icons.check, color: Colors.white, size: 14)
                         : null,
                   ),
                 );
