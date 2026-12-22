@@ -208,21 +208,38 @@ class _BoardPainter extends CustomPainter {
     final dotRadius = geo.dotRadius;
 
     // 1. Draw claimed box fills
+    final recentBoxes = engine.history.isEmpty
+        ? const <(int, int)>[]
+        : engine.history.last.completedBoxes;
     for (int r = 0; r < engine.rows; r++) {
       for (int c = 0; c < engine.cols; c++) {
         final owner = engine.boxes[r][c];
         if (owner == 0) continue;
         final color = _colorForPlayer(owner);
+        final isRecent = recentBoxes.contains((r, c));
         final rect = Rect.fromLTWH(
           origin.dx + c * cellSize + lineThickness * 0.3,
           origin.dy + r * cellSize + lineThickness * 0.3,
           cellSize - lineThickness * 0.6,
           cellSize - lineThickness * 0.6,
         );
+        final rrect = RRect.fromRectAndRadius(rect, Radius.circular(cellSize * 0.12));
         canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(cellSize * 0.12)),
-          Paint()..color = color.withValues(alpha: isDark ? 0.32 : 0.22),
+          rrect,
+          Paint()
+            ..color = color.withValues(
+              alpha: isRecent ? (isDark ? 0.48 : 0.36) : (isDark ? 0.32 : 0.22),
+            ),
         );
+        if (isRecent) {
+          canvas.drawRRect(
+            rrect,
+            Paint()
+              ..color = color
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = max(1.5, lineThickness * 0.35),
+          );
+        }
 
         if (cellSize >= 26) {
           final initials = owner == 1 ? player1.initials : player2.initials;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/game_models.dart';
 import '../services/scoreboard_service.dart';
@@ -56,6 +57,22 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
     }
   }
 
+  Future<void> _exportCsv() async {
+    final buf = StringBuffer('Date,Player 1,Score 1,Player 2,Score 2,Winner,Board,Mode,Difficulty\n');
+    for (final m in _history) {
+      buf.writeln(
+        '"${m.date.toIso8601String()}","${m.player1Name}",${m.player1Score},'
+        '"${m.player2Name}",${m.player2Score},"${m.winnerName}",'
+        '"${m.boardLabel}","${m.mode.name}","${m.difficulty?.name ?? ''}"',
+      );
+    }
+    await Clipboard.setData(ClipboardData(text: buf.toString()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Scoreboard copied as CSV')),
+    );
+  }
+
   Map<String, _PlayerStats> _computeLeaderboard() {
     final stats = <String, _PlayerStats>{};
     for (final m in _history) {
@@ -111,12 +128,18 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
       appBar: AppBar(
         title: const Text('Scoreboard & History'),
         actions: [
-          if (_history.isNotEmpty)
+          if (_history.isNotEmpty) ...[
+            IconButton(
+              icon: const Icon(Icons.copy_outlined),
+              tooltip: 'Copy CSV',
+              onPressed: _exportCsv,
+            ),
             IconButton(
               icon: const Icon(Icons.delete_outline),
               tooltip: 'Clear history',
               onPressed: _confirmClear,
             ),
+          ],
         ],
       ),
       body: _loading
