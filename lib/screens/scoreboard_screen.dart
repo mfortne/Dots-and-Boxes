@@ -59,24 +59,30 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
   Map<String, _PlayerStats> _computeLeaderboard() {
     final stats = <String, _PlayerStats>{};
     for (final m in _history) {
+      final p1Display = m.player1Name.trim();
+      final p2Display = m.player2Name.trim();
+      final p1Key = p1Display.toLowerCase();
+      final p2Key = p2Display.toLowerCase();
+      final winnerKey = m.winnerName.trim().toLowerCase();
+
       stats.putIfAbsent(
-        m.player1Name,
-        () => _PlayerStats(name: m.player1Name, color: Color(m.player1ColorValue)),
+        p1Key,
+        () => _PlayerStats(name: p1Display, color: Color(m.player1ColorValue)),
       );
       stats.putIfAbsent(
-        m.player2Name,
-        () => _PlayerStats(name: m.player2Name, color: Color(m.player2ColorValue)),
+        p2Key,
+        () => _PlayerStats(name: p2Display, color: Color(m.player2ColorValue)),
       );
 
-      final s1 = stats[m.player1Name]!;
+      final s1 = stats[p1Key]!;
       s1.games++;
       s1.totalBoxes += m.player1Score;
-      if (m.winnerName == m.player1Name) s1.wins++;
+      if (winnerKey == p1Key) s1.wins++;
 
-      final s2 = stats[m.player2Name]!;
+      final s2 = stats[p2Key]!;
       s2.games++;
       s2.totalBoxes += m.player2Score;
-      if (m.winnerName == m.player2Name) s2.wins++;
+      if (winnerKey == p2Key) s2.wins++;
     }
     return stats;
   }

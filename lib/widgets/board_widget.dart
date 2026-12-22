@@ -5,6 +5,49 @@ import 'package:flutter/material.dart';
 import '../logic/game_engine.dart';
 import '../models/game_models.dart';
 
+/// Shared geometry helper so hit-testing and painting always use the exact same coordinates.
+class BoardGeometry {
+  final Size size;
+  final int rows;
+  final int cols;
+  final double padding;
+  final double cellSize;
+  final Offset origin;
+
+  BoardGeometry._({
+    required this.size,
+    required this.rows,
+    required this.cols,
+    required this.padding,
+    required this.cellSize,
+    required this.origin,
+  });
+
+  factory BoardGeometry.compute(Size size, int rows, int cols) {
+    final minDim = min(size.width, size.height);
+    final padding = max(16.0, min(28.0, minDim * 0.06));
+    final availW = max(1.0, size.width - padding * 2);
+    final availH = max(1.0, size.height - padding * 2);
+    final cellSize = min(availW / cols, availH / rows);
+    final boardW = cols * cellSize;
+    final boardH = rows * cellSize;
+    final origin = Offset((size.width - boardW) / 2, (size.height - boardH) / 2);
+
+    return BoardGeometry._(
+      size: size,
+      rows: rows,
+      cols: cols,
+      padding: padding,
+      cellSize: cellSize,
+      origin: origin,
+    );
+  }
+
+  double get maxHitDistance => cellSize * 0.48;
+  double get lineThickness => (cellSize * 0.13).clamp(2.5, 9.0);
+  double get dotRadius => (cellSize * 0.11).clamp(2.5, 8.5);
+}
+
 class BoardWidget extends StatefulWidget {
   final GameEngine engine;
   final PlayerConfig player1;
@@ -30,25 +73,22 @@ class BoardWidget extends StatefulWidget {
 class _BoardWidgetState extends State<BoardWidget> {
   Edge? _hoveredEdge;
 
-  /// Computes a generous nearest-edge hit test so tapping with a finger is effortless.
+  /// Computes a generous nearest-edge hit test using shared [BoardGeometry].
   Edge? _findNearestEdge(Offset localPos, Size size) {
     final rows = widget.engine.rows;
     final cols = widget.engine.cols;
-    final padding = _boardPadding(size);
-    final cellSize = _cellSize(size, padding);
-    final origin = _boardOrigin(size, cellSize);
+    final geo = BoardGeometry.compute(size, rows, cols);
+    final maxDist = geo.maxHitDistance;
 
-    final maxDist = max(cellSize * 0.48, 22.0);
     Edge? bestEdge;
     double bestDist = double.infinity;
 
-    // Check horizontal edges
     for (int r = 0; r <= rows; r++) {
       for (int c = 0; c < cols; c++) {
         if (widget.engine.horizontalEdges[r][c] != 0) continue;
-        final x1 = origin.dx + c * cellSize;
-        final x2 = x1 + cellSize;
-        final y = origin.dy + r * cellSize;
+        final x1 = geo.origin.dx + c * geo.cellSize;
+        final x2 = x1 + geo.cellSize;
+        final y = geo.origin.dy + r * geo.cellSize;
         final dist = _distanceToSegment(localPos, Offset(x1, y), Offset(x2, y));
         if (dist < bestDist && dist <= maxDist) {
           bestDist = dist;
@@ -57,13 +97,12 @@ class _BoardWidgetState extends State<BoardWidget> {
       }
     }
 
-    // Check vertical edges
     for (int r = 0; r < rows; r++) {
       for (int c = 0; c <= cols; c++) {
         if (widget.engine.verticalEdges[r][c] != 0) continue;
-        final x = origin.dx + c * cellSize;
-        final y1 = origin.dy + r * cellSize;
-        final y2 = y1 + cellSize;
+        final x = geo.origin.dx + c * geo.cellSize;
+        final y1 = geo.origin.dy + r * geo.cellSize;
+        final y2 = y1 + geo.cellSize;
         final dist = _distanceToSegment(localPos, Offset(x, y1), Offset(x, y2));
         if (dist < bestDist && dist <= maxDist) {
           bestDist = dist;
@@ -73,23 +112,6 @@ class _BoardWidgetState extends State<BoardWidget> {
     }
 
     return bestEdge;
-  }
-
-  double _boardPadding(Size size) {
-    final minDim = min(size.width, size.height);
-    return max(16.0, min(28.0, minDim * 0.06));
-  }
-
-  double _cellSize(Size size, double padding) {
-    final availW = max(1.0, size.width - padding * 2);
-    final availH = max(1.0, size.height - padding * 2);
-    return min(availW / widget.engine.cols, availH / widget.engine.rows);
-  }
-
-  Offset _boardOrigin(Size size, double cellSize) {
-    final boardW = widget.engine.cols * cellSize;
-    final boardH = widget.engine.rows * cellSize;
-    return Offset((size.width - boardW) / 2, (size.height - boardH) / 2);
   }
 
   double _distanceToSegment(Offset p, Offset a, Offset b) {
@@ -139,6 +161,7 @@ class _BoardWidgetState extends State<BoardWidget> {
               size: size,
               painter: _BoardPainter(
                 engine: widget.engine,
+                engineVersion: widget.engine.version,
                 player1: widget.player1,
                 player2: widget.player2,
                 hoveredEdge: widget.enabled ? _hoveredEdge : null,
@@ -155,6 +178,7 @@ class _BoardWidgetState extends State<BoardWidget> {
 
 class _BoardPainter extends CustomPainter {
   final GameEngine engine;
+  final int engineVersion;
   final PlayerConfig player1;
   final PlayerConfig player2;
   final Edge? hoveredEdge;
@@ -163,6 +187,7 @@ class _BoardPainter extends CustomPainter {
 
   _BoardPainter({
     required this.engine,
+    required this.engineVersion,
     required this.player1,
     required this.player2,
     required this.hoveredEdge,
@@ -176,17 +201,11 @@ class _BoardPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final minDim = min(size.width, size.height);
-    final padding = max(16.0, min(28.0, minDim * 0.06));
-    final availW = max(1.0, size.width - padding * 2);
-    final availH = max(1.0, size.height - padding * 2);
-    final cellSize = min(availW / engine.cols, availH / engine.rows);
-    final boardW = engine.cols * cellSize;
-    final boardH = engine.rows * cellSize;
-    final origin = Offset((size.width - boardW) / 2, (size.height - boardH) / 2);
-
-    final lineThickness = (cellSize * 0.13).clamp(2.5, 9.0);
-    final dotRadius = (cellSize * 0.11).clamp(2.5, 8.5);
+    final geo = BoardGeometry.compute(size, engine.rows, engine.cols);
+    final cellSize = geo.cellSize;
+    final origin = geo.origin;
+    final lineThickness = geo.lineThickness;
+    final dotRadius = geo.dotRadius;
 
     // 1. Draw claimed box fills
     for (int r = 0; r < engine.rows; r++) {
@@ -205,7 +224,6 @@ class _BoardPainter extends CustomPainter {
           Paint()..color = color.withValues(alpha: isDark ? 0.32 : 0.22),
         );
 
-        // Draw initials inside the box if it's big enough to read clearly
         if (cellSize >= 26) {
           final initials = owner == 1 ? player1.initials : player2.initials;
           final tp = TextPainter(
@@ -350,5 +368,14 @@ class _BoardPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BoardPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _BoardPainter oldDelegate) {
+    return oldDelegate.engineVersion != engineVersion ||
+        oldDelegate.hoveredEdge != hoveredEdge ||
+        oldDelegate.hintEdge != hintEdge ||
+        oldDelegate.isDark != isDark ||
+        oldDelegate.player1.color != player1.color ||
+        oldDelegate.player2.color != player2.color ||
+        oldDelegate.player1.name != player1.name ||
+        oldDelegate.player2.name != player2.name;
+  }
 }

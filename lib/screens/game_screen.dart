@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../logic/ai_player.dart';
 import '../logic/game_engine.dart';
 import '../models/game_models.dart';
+import '../services/preferences_service.dart';
 import '../services/scoreboard_service.dart';
 import '../widgets/board_widget.dart';
 import 'scoreboard_screen.dart';
@@ -13,17 +15,21 @@ import 'scoreboard_screen.dart';
 class GameScreen extends StatefulWidget {
   final GameMode mode;
   final AiDifficulty difficulty;
+  final StartingPlayer startingPlayer;
   final BoardPreset preset;
   final PlayerConfig player1;
   final PlayerConfig player2;
+  final GameEngine? resumedEngine;
 
   const GameScreen({
     super.key,
     required this.mode,
     required this.difficulty,
+    this.startingPlayer = StartingPlayer.player1,
     required this.preset,
     required this.player1,
     required this.player2,
+    this.resumedEngine,
   });
 
   @override
@@ -34,8 +40,13 @@ class _GameScreenState extends State<GameScreen> {
   late GameEngine _engine;
   final AiPlayer _ai = AiPlayer();
   final ScoreboardService _scoreboard = ScoreboardService();
+  final PreferencesService _prefs = PreferencesService();
   final TransformationController _transformController = TransformationController();
+  final Random _random = Random();
 
+  Timer? _aiTimer;
+  int _aiGeneration = 0;
+  int _lastStarter = 1;
   bool _aiThinking = false;
   bool _savedMatch = false;
   Edge? _hintEdge;
@@ -43,13 +54,53 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
-    _engine = GameEngine(rows: widget.preset.rows, cols: widget.preset.cols);
+    if (widget.resumedEngine != null) {
+      _engine = widget.resumedEngine!;
+      _lastStarter = _engine.currentPlayer;
+    } else {
+      final starter = _resolveStartingPlayer(isRematch: false);
+      _lastStarter = starter;
+      _engine = GameEngine(
+        rows: widget.preset.rows,
+        cols: widget.preset.cols,
+        startingPlayer: starter,
+      );
+      _persistInProgress();
+    }
+
+    if (!_engine.isGameOver &&
+        widget.mode == GameMode.vsComputer &&
+        _engine.currentPlayer == 2) {
+      _scheduleAiMove();
+    }
   }
 
   @override
   void dispose() {
+    _cancelAi();
     _transformController.dispose();
     super.dispose();
+  }
+
+  int _resolveStartingPlayer({required bool isRematch}) {
+    switch (widget.startingPlayer) {
+      case StartingPlayer.player1:
+        return 1;
+      case StartingPlayer.player2:
+        return 2;
+      case StartingPlayer.random:
+        return _random.nextBool() ? 1 : 2;
+      case StartingPlayer.alternate:
+        if (!isRematch) return 1;
+        return _lastStarter == 1 ? 2 : 1;
+    }
+  }
+
+  void _cancelAi() {
+    _aiGeneration++;
+    _aiTimer?.cancel();
+    _aiTimer = null;
+    _aiThinking = false;
   }
 
   bool get _isHumanTurn {
@@ -58,6 +109,22 @@ class _GameScreenState extends State<GameScreen> {
       return false;
     }
     return true;
+  }
+
+  void _persistInProgress() {
+    if (_engine.isGameOver) {
+      _prefs.clearSavedGame();
+      return;
+    }
+    _prefs.saveGame(SavedGame(
+      mode: widget.mode,
+      difficulty: widget.difficulty,
+      startingPlayer: widget.startingPlayer,
+      preset: widget.preset,
+      player1: widget.player1,
+      player2: widget.player2,
+      engine: _engine,
+    ));
   }
 
   void _handleEdgeTap(Edge edge) {
@@ -79,36 +146,46 @@ class _GameScreenState extends State<GameScreen> {
     });
 
     if (_engine.isGameOver) {
+      _prefs.clearSavedGame();
       _onGameOver();
       return;
     }
+
+    _persistInProgress();
 
     if (widget.mode == GameMode.vsComputer && _engine.currentPlayer == 2) {
       _scheduleAiMove();
     }
   }
 
-  Future<void> _scheduleAiMove() async {
-    if (_aiThinking || _engine.isGameOver) return;
+  void _scheduleAiMove() {
+    _cancelAi();
+    final gen = _aiGeneration;
     setState(() => _aiThinking = true);
 
-    await Future.delayed(const Duration(milliseconds: 350));
-    if (!mounted || _engine.isGameOver || _engine.currentPlayer != 2) {
-      if (mounted) setState(() => _aiThinking = false);
-      return;
-    }
+    _aiTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted ||
+          gen != _aiGeneration ||
+          _engine.isGameOver ||
+          _engine.currentPlayer != 2) {
+        if (mounted && gen == _aiGeneration) {
+          setState(() => _aiThinking = false);
+        }
+        return;
+      }
 
-    final move = _ai.chooseMove(_engine, widget.difficulty);
-    setState(() => _aiThinking = false);
-    _applyMove(move);
+      final move = _ai.chooseMove(_engine, widget.difficulty);
+      setState(() => _aiThinking = false);
+      _applyMove(move);
+    });
   }
 
   void _undo() {
     if (!_engine.canUndo || _aiThinking) return;
+    _cancelAi();
     setState(() {
       _hintEdge = null;
       _engine.undo();
-      // In vs Computer mode, keep undoing until it's the human's turn again
       if (widget.mode == GameMode.vsComputer) {
         while (_engine.canUndo && _engine.currentPlayer == 2) {
           _engine.undo();
@@ -116,6 +193,7 @@ class _GameScreenState extends State<GameScreen> {
       }
       _savedMatch = false;
     });
+    _persistInProgress();
   }
 
   void _showHint() {
@@ -125,13 +203,20 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _restart() {
+    _cancelAi();
+    final starter = _resolveStartingPlayer(isRematch: true);
+    _lastStarter = starter;
     setState(() {
-      _engine.reset();
-      _aiThinking = false;
+      _engine.reset(startingPlayer: starter);
       _savedMatch = false;
       _hintEdge = null;
       _transformController.value = Matrix4.identity();
     });
+    _persistInProgress();
+
+    if (widget.mode == GameMode.vsComputer && _engine.currentPlayer == 2) {
+      _scheduleAiMove();
+    }
   }
 
   Future<void> _onGameOver() async {

@@ -4,6 +4,23 @@ enum GameMode { vsComputer, twoPlayer }
 
 enum AiDifficulty { easy, medium, hard }
 
+enum StartingPlayer { player1, player2, random, alternate }
+
+extension StartingPlayerLabel on StartingPlayer {
+  String get label {
+    switch (this) {
+      case StartingPlayer.player1:
+        return 'P1 First';
+      case StartingPlayer.player2:
+        return 'P2 First';
+      case StartingPlayer.random:
+        return 'Random';
+      case StartingPlayer.alternate:
+        return 'Alternate';
+    }
+  }
+}
+
 extension AiDifficultyLabel on AiDifficulty {
   String get label {
     switch (this) {

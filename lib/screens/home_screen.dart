@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/game_models.dart';
+import '../services/preferences_service.dart';
 import 'game_screen.dart';
 import 'scoreboard_screen.dart';
 
@@ -12,9 +13,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final PreferencesService _prefs = PreferencesService();
+
   GameMode _mode = GameMode.vsComputer;
   AiDifficulty _difficulty = AiDifficulty.medium;
+  StartingPlayer _startingPlayer = StartingPlayer.player1;
   BoardPreset _selectedPreset = boardPresets.first;
+  SavedGame? _savedGame;
 
   final TextEditingController _p1NameController =
       TextEditingController(text: 'Player 1');
@@ -23,6 +28,49 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Color _p1Color = playerColorPalette[0];
   Color _p2Color = playerColorPalette[1];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadState();
+  }
+
+  Future<void> _loadState() async {
+    final prefs = await _prefs.loadPreferences();
+    final saved = await _prefs.loadSavedGame();
+    if (!mounted) return;
+    setState(() {
+      _mode = prefs.mode;
+      _difficulty = prefs.difficulty;
+      _startingPlayer = prefs.startingPlayer;
+      _selectedPreset = boardPresets.firstWhere(
+        (p) => p.label == prefs.presetLabel,
+        orElse: () => boardPresets.first,
+      );
+      _p1NameController.text = prefs.player1Name;
+      _p2NameController.text = prefs.player2Name;
+      _p1Color = Color(prefs.player1ColorValue);
+      _p2Color = Color(prefs.player2ColorValue);
+      _savedGame = saved;
+    });
+  }
+
+  Future<void> _savePreferences() {
+    return _prefs.savePreferences(GamePreferences(
+      mode: _mode,
+      difficulty: _difficulty,
+      startingPlayer: _startingPlayer,
+      presetLabel: _selectedPreset.label,
+      player1Name: _p1NameController.text.trim().isEmpty
+          ? 'Player 1'
+          : _p1NameController.text.trim(),
+      player1ColorValue: _p1Color.toARGB32(),
+      player2Name: _p2NameController.text.trim().isEmpty
+          ? (_mode == GameMode.vsComputer ? 'Computer' : 'Player 2')
+          : _p2NameController.text.trim(),
+      player2ColorValue: _p2Color.toARGB32(),
+    ));
+  }
 
   @override
   void dispose() {
@@ -42,7 +90,33 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  void _startGame() {
+  Future<void> _resumeSavedGame() async {
+    final saved = _savedGame;
+    if (saved == null) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GameScreen(
+          mode: saved.mode,
+          difficulty: saved.difficulty,
+          startingPlayer: saved.startingPlayer,
+          preset: saved.preset,
+          player1: saved.player1,
+          player2: saved.player2,
+          resumedEngine: saved.engine,
+        ),
+      ),
+    );
+    _refreshSavedGame();
+  }
+
+  Future<void> _refreshSavedGame() async {
+    final saved = await _prefs.loadSavedGame();
+    if (mounted) setState(() => _savedGame = saved);
+  }
+
+  Future<void> _startGame() async {
+    await _savePreferences();
     final p1 = PlayerConfig(
       name: _p1NameController.text.trim().isEmpty
           ? 'Player 1'
@@ -57,22 +131,27 @@ class _HomeScreenState extends State<HomeScreen> {
       color: _p2Color,
     );
 
-    Navigator.push(
+    if (!mounted) return;
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => GameScreen(
           mode: _mode,
           difficulty: _difficulty,
+          startingPlayer: _startingPlayer,
           preset: _selectedPreset,
           player1: p1,
           player2: p2,
         ),
       ),
     );
+    _refreshSavedGame();
   }
 
   @override
   Widget build(BuildContext context) {
+    final saved = _savedGame;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Dots & Boxes'),
@@ -94,6 +173,29 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
+              if (saved != null) ...[
+                Card(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  child: ListTile(
+                    leading: const Icon(Icons.play_circle_outline),
+                    title: const Text(
+                      'Resume Saved Game',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      '${saved.player1.displayName} ${saved.engine.player1Score} – '
+                      '${saved.engine.player2Score} ${saved.player2.displayName} • '
+                      '${saved.preset.label}',
+                    ),
+                    trailing: FilledButton(
+                      onPressed: _resumeSavedGame,
+                      child: const Text('Resume'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+
               // Mode selection
               Text(
                 'Game Mode',
@@ -142,6 +244,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
+
+              const SizedBox(height: 20),
+              Text(
+                'Who Goes First',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: StartingPlayer.values.map((s) {
+                  return ChoiceChip(
+                    label: Text(s.label),
+                    selected: _startingPlayer == s,
+                    onSelected: (_) => setState(() => _startingPlayer = s),
+                  );
+                }).toList(),
+              ),
 
               const SizedBox(height: 20),
               Text(

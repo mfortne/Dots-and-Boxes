@@ -16,20 +16,22 @@ class GameEngine {
   int currentPlayer = 1;
   int player1Score = 0;
   int player2Score = 0;
+  int version = 0;
   final List<MoveRecord> history = [];
 
-  GameEngine({required this.rows, required this.cols}) {
-    reset();
+  GameEngine({required this.rows, required this.cols, int startingPlayer = 1}) {
+    reset(startingPlayer: startingPlayer);
   }
 
-  void reset() {
+  void reset({int startingPlayer = 1}) {
     horizontalEdges = List.generate(rows + 1, (_) => List.filled(cols, 0));
     verticalEdges = List.generate(rows, (_) => List.filled(cols + 1, 0));
     boxes = List.generate(rows, (_) => List.filled(cols, 0));
-    currentPlayer = 1;
+    currentPlayer = startingPlayer == 2 ? 2 : 1;
     player1Score = 0;
     player2Score = 0;
     history.clear();
+    version++;
   }
 
   int get totalBoxes => rows * cols;
@@ -130,6 +132,7 @@ class GameEngine {
       currentPlayer = currentPlayer == 1 ? 2 : 1;
     }
 
+    version++;
     return completed.length;
   }
 
@@ -154,7 +157,52 @@ class GameEngine {
     }
 
     currentPlayer = last.previousCurrentPlayer;
+    version++;
     return true;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'rows': rows,
+        'cols': cols,
+        'horizontalEdges': horizontalEdges,
+        'verticalEdges': verticalEdges,
+        'boxes': boxes,
+        'currentPlayer': currentPlayer,
+        'player1Score': player1Score,
+        'player2Score': player2Score,
+      };
+
+  static GameEngine fromJson(Map<String, dynamic> json) {
+    final rows = json['rows'] as int;
+    final cols = json['cols'] as int;
+    final engine = GameEngine(rows: rows, cols: cols);
+    final hRaw = json['horizontalEdges'] as List<dynamic>;
+    final vRaw = json['verticalEdges'] as List<dynamic>;
+    final bRaw = json['boxes'] as List<dynamic>;
+
+    for (int r = 0; r <= rows; r++) {
+      final rowList = hRaw[r] as List<dynamic>;
+      for (int c = 0; c < cols; c++) {
+        engine.horizontalEdges[r][c] = rowList[c] as int;
+      }
+    }
+    for (int r = 0; r < rows; r++) {
+      final rowList = vRaw[r] as List<dynamic>;
+      for (int c = 0; c <= cols; c++) {
+        engine.verticalEdges[r][c] = rowList[c] as int;
+      }
+    }
+    for (int r = 0; r < rows; r++) {
+      final rowList = bRaw[r] as List<dynamic>;
+      for (int c = 0; c < cols; c++) {
+        engine.boxes[r][c] = rowList[c] as int;
+      }
+    }
+    engine.currentPlayer = json['currentPlayer'] as int? ?? 1;
+    engine.player1Score = json['player1Score'] as int? ?? 0;
+    engine.player2Score = json['player2Score'] as int? ?? 0;
+    engine.version++;
+    return engine;
   }
 
   GameEngine clone() {
